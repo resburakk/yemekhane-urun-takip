@@ -40,6 +40,7 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
     var hataBildir: HataBildir = HataBildir { }
 
     private fun isletme(kod: String) = db.collection("isletmeler").document(kod)
+    private fun kodlar() = db.collection("kodlar")
     private fun koleksiyon(kod: String, ad: String): CollectionReference = isletme(kod).collection(ad)
 
     private fun simdi() = System.currentTimeMillis()
@@ -70,8 +71,9 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
         val uid = girisYap()
         val uye = isletme(kod).collection("kullanicilar").document(uid).get().await()
         if (!uye.exists()) { prefs.kod = null; return null }
-        val ad = runCatching { isletme(kod).get().await().getString("ad") }.getOrNull() ?: kod
-        return Oturum(kod, ad, uid, uye.getString("ad") ?: prefs.ad, uye.getString("rol") ?: Rol.KULLANICI)
+        val isl = runCatching { isletme(kod).get().await() }.getOrNull()
+        return Oturum(kod, isl?.getString("ad") ?: kod, uid, uye.getString("ad") ?: prefs.ad,
+            uye.getString("rol") ?: Rol.KULLANICI, isl?.getString("katilmaKodu") ?: kod)
     }
 
     fun cikis() { prefs.kod = null }
@@ -86,15 +88,16 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
         val uid = girisYap()
         var kod = rastgeleKod()
         repeat(5) {
-            if (!isletme(kod).get().await().exists()) return@repeat
+            if (!isletme(kod).get().await().exists() && !kodlar().document(kod).get().await().exists()) return@repeat
             kod = rastgeleKod()
         }
         val yoneticiKodu = (100000..999999).random().toString()
         val b = db.batch()
-        b.set(isletme(kod), mapOf("ad" to isletmeAdi.trim(), "kuranUid" to uid, "kurulus" to simdi()))
+        b.set(isletme(kod), mapOf("ad" to isletmeAdi.trim(), "kuranUid" to uid, "kurulus" to simdi(), "katilmaKodu" to kod))
+        b.set(kodlar().document(kod), mapOf("isletme" to kod))
         b.set(isletme(kod).collection("gizli").document("ayar"), mapOf("yoneticiKodu" to yoneticiKodu))
         b.set(isletme(kod).collection("kullanicilar").document(uid),
-            mapOf("ad" to kisiAdi.trim(), "rol" to Rol.YONETICI, "katilma" to simdi()))
+            mapOf("ad" to kisiAdi.trim(), "rol" to Rol.YONETICI, "katilma" to simdi(), "katilmaKodu" to kod))
         withTimeout(30_000) { b.commit().await() }
         prefs.kod = kod; prefs.ad = kisiAdi.trim()
         val oturum = Oturum(kod, isletmeAdi.trim(), uid, kisiAdi.trim(), Rol.YONETICI)
@@ -104,8 +107,11 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
 
     /** Var olan işletmeye katılır. Yönetici kodu doğruysa yönetici olarak katılır. */
     suspend fun katil(kodHam: String, kisiAdi: String, yoneticiKodu: String?): Oturum {
-        val kod = kodHam.trim().uppercase()
+        val girilen = kodHam.trim().uppercase()
         val uid = girisYap()
+        // Kod → işletme eşlemesi. Kod değiştirilince eski kayıt silinir, eski kodla girilemez.
+        val eslesme = withTimeout(20_000) { kodlar().document(girilen).get().await() }
+        val kod = eslesme.getString("isletme") ?: error("Bu kodla bir işletme bulunamadı. Kodu yöneticiden yeniden isteyin.")
         val isl = withTimeout(20_000) { isletme(kod).get().await() }
         require(isl.exists()) { "Bu kodla bir işletme bulunamadı" }
         val uyeRef = isletme(kod).collection("kullanicilar").document(uid)
@@ -114,7 +120,7 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
         if (rol == Rol.YONETICI) {
             b.set(isletme(kod).collection("yoneticiKanit").document(uid), mapOf("kod" to yoneticiKodu!!.trim()))
         }
-        b.set(uyeRef, mapOf("ad" to kisiAdi.trim(), "rol" to rol, "katilma" to simdi()))
+        b.set(uyeRef, mapOf("ad" to kisiAdi.trim(), "rol" to rol, "katilma" to simdi(), "katilmaKodu" to girilen))
         try {
             withTimeout(20_000) { b.commit().await() }
         } catch (e: Exception) {
@@ -122,7 +128,31 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
             throw e
         }
         prefs.kod = kod; prefs.ad = kisiAdi.trim()
-        return Oturum(kod, isl.getString("ad") ?: kod, uid, kisiAdi.trim(), rol)
+        return Oturum(kod, isl.getString("ad") ?: kod, uid, kisiAdi.trim(), rol, girilen)
+    }
+
+    /** Yeni katılma kodu üretir, eskisini geçersiz kılar. Mevcut üyeler etkilenmez. İnternet gerekir. */
+    suspend fun katilmaKodunuDegistir(o: Oturum): String {
+        var yeni = rastgeleKod()
+        repeat(10) {
+            if (!withTimeout(20_000) { kodlar().document(yeni).get().await() }.exists()) return@repeat
+            yeni = rastgeleKod()
+        }
+        val eski = withTimeout(20_000) { isletme(o.kod).get().await() }.getString("katilmaKodu") ?: o.kod
+        val b = db.batch()
+        b.set(kodlar().document(yeni), mapOf("isletme" to o.kod))
+        if (kodlar().document(eski).get().await().getString("isletme") == o.kod) b.delete(kodlar().document(eski))
+        b.update(isletme(o.kod), "katilmaKodu", yeni)
+        withTimeout(30_000) { b.commit().await() }
+        return yeni
+    }
+
+    /** İşletme adı ve güncel katılma kodu (kod değişince tüm telefonlarda güncellenir). */
+    fun isletmeBilgisi(kod: String): Flow<Pair<String, String>> = callbackFlow {
+        val d = isletme(kod).addSnapshotListener { s, _ ->
+            if (s != null && s.exists()) trySend((s.getString("ad") ?: kod) to (s.getString("katilmaKodu") ?: kod))
+        }
+        awaitClose { d.remove() }
     }
 
     suspend fun yoneticiKodu(kod: String): String? =

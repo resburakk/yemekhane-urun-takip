@@ -104,7 +104,7 @@ fun AyarlarEkrani(
         Grup {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {
                 Text(oturum.isletmeAdi, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("İşletme kodu: ${oturum.kod}", style = MaterialTheme.typography.bodyMedium)
+                Text("İşletme kodu: ${oturum.katilmaKodu}", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(oturum.ad, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)

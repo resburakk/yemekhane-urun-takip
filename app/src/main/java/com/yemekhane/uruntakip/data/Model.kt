@@ -25,8 +25,18 @@ data class Kullanici(val uid: String, val ad: String, val rol: String, val katil
     val yonetici: Boolean get() = rol == Rol.YONETICI
 }
 
-/** Bu telefondaki oturum. */
-data class Oturum(val kod: String, val isletmeAdi: String, val uid: String, val ad: String, val rol: String) {
+/**
+ * Bu telefondaki oturum.
+ * kod: işletmenin kalıcı kimliği (verilerin yolu). katilmaKodu: çalışanların girdiği, değiştirilebilen kod.
+ */
+data class Oturum(
+    val kod: String,
+    val isletmeAdi: String,
+    val uid: String,
+    val ad: String,
+    val rol: String,
+    val katilmaKodu: String = kod,
+) {
     val yonetici: Boolean get() = rol == Rol.YONETICI
 }
 

@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,11 +59,13 @@ fun KullanicilarEkrani(
     yoneticiKodunuGetir: suspend () -> String?,
     rolDegistir: (Kullanici, Boolean) -> Unit,
     cikar: (Kullanici) -> Unit,
+    koduDegistir: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val kapsam = rememberCoroutineScope()
     var yoneticiKodu by remember { mutableStateOf<String?>(null) }
     var cikarilacak by remember { mutableStateOf<Kullanici?>(null) }
+    var kodOnay by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -81,19 +85,24 @@ fun KullanicilarEkrani(
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("İşletme kodu", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(oturum.kod, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                            Text(oturum.katilmaKodu, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                             IconButton(onClick = {
                                 val i = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT,
-                                        "Ürün Takip uygulamasında \"${oturum.isletmeAdi}\" işletmesine katılmak için işletme kodu: ${oturum.kod}")
+                                        "Ürün Takip uygulamasında \"${oturum.isletmeAdi}\" işletmesine katılmak için işletme kodu: ${oturum.katilmaKodu}")
                                 }
                                 ctx.startActivity(Intent.createChooser(i, "Kodu paylaş"))
                             }) { Icon(Icons.Outlined.Share, "Paylaş", tint = MaterialTheme.colorScheme.primary) }
                         }
                         Text("Çalışanlar bu kodla katılır ve kullanıcı olur: ürünleri görür, stok girişi ve stoktan düşme yapar.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        TextButton(onClick = { kodOnay = true }, contentPadding = PaddingValues(0.dp)) {
+                            Icon(Icons.Outlined.Autorenew, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("İşletme kodunu değiştir")
+                        }
                         Spacer(Modifier.height(12.dp))
                         Text("Yönetici kodu", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +144,14 @@ fun KullanicilarEkrani(
         }
     }
     cikarilacak?.let { k ->
-        OnayDialog("Kullanıcıyı çıkar", "${k.ad} işletmeden çıkarılacak ve listeyi göremeyecek. İsterse kodla yeniden katılabilir.",
+        OnayDialog("Kullanıcıyı çıkar",
+            "${k.ad} işletmeden çıkarılacak ve listeyi göremeyecek. Kodu bildiği için yeniden katılmasını istemiyorsanız ardından işletme kodunu değiştirin.",
             "Çıkar", iptal = { cikarilacak = null }) { cikar(k); cikarilacak = null }
+    }
+    if (kodOnay) {
+        OnayDialog("İşletme kodunu değiştir",
+            "Yeni bir kod üretilecek ve ${oturum.katilmaKodu} kodu artık çalışmayacak. Şu an kayıtlı telefonlar etkilenmez; " +
+                "yeni katılacaklara yeni kodu vermeniz gerekir. İnternet bağlantısı gerekir.",
+            "Değiştir", tehlikeli = false, iptal = { kodOnay = false }) { kodOnay = false; koduDegistir() }
     }
 }

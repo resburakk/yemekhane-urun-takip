@@ -125,6 +125,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         oturumAkisi.value = o
         _ekran.value = Ekran.Hazir(o)
         viewModelScope.launch {
+            bulut.isletmeBilgisi(o.kod).collectLatest { (ad, katilma) ->
+                val simdiki = oturumAkisi.value ?: return@collectLatest
+                if (simdiki.isletmeAdi != ad || simdiki.katilmaKodu != katilma) {
+                    val yeni = simdiki.copy(isletmeAdi = ad, katilmaKodu = katilma)
+                    oturumAkisi.value = yeni; _ekran.value = Ekran.Hazir(yeni)
+                }
+            }
+        }
+        viewModelScope.launch {
             bulut.benim(o.kod, o.uid).collectLatest { k ->
                 val simdiki = oturumAkisi.value ?: return@collectLatest
                 if (k == null) {
@@ -180,6 +189,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun kayitliAd() = prefs.ad
+
+    fun katilmaKodunuDegistir() {
+        val o = yonetimGerekli() ?: return
+        viewModelScope.launch {
+            _islemde.value = true
+            runCatching { bulut.katilmaKodunuDegistir(o) }
+                .onSuccess { yeni ->
+                    oturumAkisi.value?.let { val g = it.copy(katilmaKodu = yeni); oturumAkisi.value = g; _ekran.value = Ekran.Hazir(g) }
+                    mesaj("Yeni işletme kodu: $yeni. Eski kod artık çalışmaz.")
+                }
+                .onFailure { mesaj("Kod değiştirilemedi: ${it.message ?: "internet bağlantısını kontrol edin"}") }
+            _islemde.value = false
+        }
+    }
 
     suspend fun yoneticiKodunuGetir(): String? = o()?.let { bulut.yoneticiKodu(it.kod) }
 

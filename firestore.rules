@@ -8,6 +8,16 @@ service cloud.firestore {
     function uye(kod) { return girisli() && exists(uyeYolu(kod)); }
     function yonetici(kod) { return uye(kod) && get(uyeYolu(kod)).data.rol == 'yonetici'; }
 
+    // Çalışanların girdiği kod → işletme. Kod değişince eski kayıt silinir.
+    match /kodlar/{k} {
+      allow get: if girisli();
+      allow create: if girisli() && (
+        yonetici(request.resource.data.isletme)
+        || getAfter(yol(request.resource.data.isletme)).data.kuranUid == request.auth.uid
+      );
+      allow delete: if girisli() && yonetici(resource.data.isletme);
+    }
+
     match /isletmeler/{kod} {
       allow get: if girisli();
       allow create: if girisli() && request.resource.data.kuranUid == request.auth.uid;
@@ -27,16 +37,28 @@ service cloud.firestore {
       }
 
       match /kullanicilar/{uid} {
+        function kurucu() { return getAfter(yol(kod)).data.kuranUid == request.auth.uid; }
+        function yoneticiKanitiDogru() {
+          return getAfter(/databases/$(database)/documents/isletmeler/$(kod)/yoneticiKanit/$(uid)).data.kod
+            == get(/databases/$(database)/documents/isletmeler/$(kod)/gizli/ayar).data.yoneticiKodu;
+        }
+        // Katılmak için işletmenin GÜNCEL kodu gerekir; değiştirilen eski kodla katılınamaz.
+        function gecerliKodla() {
+          return request.resource.data.katilmaKodu == getAfter(yol(kod)).data.katilmaKodu;
+        }
+
         allow read: if uye(kod);
-        allow create, update: if girisli() && request.auth.uid == uid && existsAfter(yol(kod)) && (
-          request.resource.data.rol == 'kullanici'
-          || getAfter(yol(kod)).data.kuranUid == request.auth.uid
-          || getAfter(/databases/$(database)/documents/isletmeler/$(kod)/yoneticiKanit/$(uid)).data.kod
-               == get(/databases/$(database)/documents/isletmeler/$(kod)/gizli/ayar).data.yoneticiKodu
-          || (resource != null && resource.data.rol == request.resource.data.rol)
+        allow create: if girisli() && request.auth.uid == uid && existsAfter(yol(kod)) && gecerliKodla() && (
+          request.resource.data.rol == 'kullanici' || kurucu() || yoneticiKanitiDogru()
         );
-        allow update, delete: if yonetici(kod);
-        allow delete: if girisli() && request.auth.uid == uid;
+        // Kendi kaydını güncelleme: ad değiştirme ya da kendini kullanıcıya düşürme serbest;
+        // yeniden yönetici olmak için güncel kod ve yönetici kodu gerekir.
+        allow update: if yonetici(kod) || (girisli() && request.auth.uid == uid && (
+          request.resource.data.rol == resource.data.rol
+          || request.resource.data.rol == 'kullanici'
+          || (gecerliKodla() && yoneticiKanitiDogru())
+        ));
+        allow delete: if yonetici(kod) || (girisli() && request.auth.uid == uid);
       }
 
       match /depolar/{id} {

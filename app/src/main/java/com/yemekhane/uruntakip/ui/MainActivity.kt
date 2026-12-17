@@ -266,6 +266,7 @@ private fun Uygulama(vm: MainViewModel, oturum: Oturum) {
                     yoneticiKodunuGetir = { vm.yoneticiKodunuGetir() },
                     rolDegistir = { k, y -> vm.rolDegistir(k, y) },
                     cikar = { vm.kullaniciCikar(it) },
+                    koduDegistir = { vm.katilmaKodunuDegistir() },
                 )
             }
             composable("urun/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
