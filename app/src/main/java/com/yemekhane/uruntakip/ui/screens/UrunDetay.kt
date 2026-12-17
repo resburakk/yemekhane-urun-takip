@@ -83,14 +83,15 @@ fun UrunDetay(
     urunGuncelle: (Urun) -> Unit,
     urunSil: () -> Unit,
     stokGirisi: (Double, Long?, String) -> Unit,
-    stokDus: (Long?, Double, String) -> Unit,
+    stokDus: (String?, Double, String) -> Unit,
     partiDuzenle: (Parti, Double, Long?) -> Unit,
     partiSil: (Parti) -> Unit,
+    yonetici: Boolean,
 ) {
     var duzenle by remember { mutableStateOf(false) }
     var silOnay by remember { mutableStateOf(false) }
     var giris by remember { mutableStateOf(false) }
-    var dus by remember { mutableStateOf<Long?>(null) }
+    var dus by remember { mutableStateOf<String?>(null) }
     var dusAcik by remember { mutableStateOf(false) }
     var partiDuz by remember { mutableStateOf<Parti?>(null) }
     var partiSilOnay by remember { mutableStateOf<Parti?>(null) }
@@ -102,7 +103,7 @@ fun UrunDetay(
                 title = { Text("Ürün Detayı") },
                 navigationIcon = { IconButton(onClick = geri) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Geri") } },
                 actions = {
-                    if (ozet != null) {
+                    if (ozet != null && yonetici) {
                         IconButton(onClick = { duzenle = true }) { Icon(Icons.Outlined.Edit, "Düzenle") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Diğer") }
@@ -168,7 +169,7 @@ fun UrunDetay(
                 }
             }
             items(ozet.partiler, key = { it.id }) { p ->
-                PartiKarti(p, u, bugun, uyariGun,
+                PartiKarti(p, u, bugun, uyariGun, yonetici,
                     dus = { dus = p.id; dusAcik = true },
                     duzenle = { partiDuz = p },
                     sil = { partiSilOnay = p })
@@ -222,7 +223,7 @@ private fun BilgiKutusu(baslik: String, deger: String, modifier: Modifier) {
 }
 
 @Composable
-private fun PartiKarti(p: Parti, u: Urun, bugun: Long, uyariGun: Int, dus: () -> Unit, duzenle: () -> Unit, sil: () -> Unit) {
+private fun PartiKarti(p: Parti, u: Urun, bugun: Long, uyariGun: Int, yonetici: Boolean, dus: () -> Unit, duzenle: () -> Unit, sil: () -> Unit) {
     val d = durumHesapla(p.miat, bugun, uyariGun)
     var menu by remember { mutableStateOf(false) }
     Card(
@@ -238,7 +239,7 @@ private fun PartiKarti(p: Parti, u: Urun, bugun: Long, uyariGun: Int, dus: () ->
                 DurumEtiketi(d, metin = if (p.miat == null) d.etiket else "${d.etiket} · ${kalanYaz(p.miat, bugun)}")
             }
             TextButton(onClick = dus) { Text("Düş") }
-            Box {
+            if (yonetici) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Parti işlemleri") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Düzenle (sayım/düzeltme)") }, leadingIcon = { Icon(Icons.Outlined.Tune, null) },
@@ -265,7 +266,7 @@ private fun HareketSatiri(h: Hareket, birim: String) {
         Column(Modifier.weight(1f)) {
             Text("$ad · ${h.aciklama}", style = MaterialTheme.typography.bodyMedium)
             val zaman = Instant.ofEpochMilli(h.zaman).atZone(ZoneId.systemDefault()).format(ZAMAN)
-            Text(zaman + (h.miat?.let { " · Miat ${tarihYaz(it)}" } ?: ""), style = MaterialTheme.typography.bodySmall,
+            Text(zaman + (if (h.kisi.isNotBlank()) " · ${h.kisi}" else "") + (h.miat?.let { " · Miat ${tarihYaz(it)}" } ?: ""), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text("$isaret${miktarYaz(mutlak(h.miktar))} $birim", color = renk, fontWeight = FontWeight.SemiBold)

@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function girisli() { return request.auth != null; }
+    function yol(kod) { return /databases/$(database)/documents/isletmeler/$(kod); }
+    function uyeYolu(kod) { return /databases/$(database)/documents/isletmeler/$(kod)/kullanicilar/$(request.auth.uid); }
+    function uye(kod) { return girisli() && exists(uyeYolu(kod)); }
+    function yonetici(kod) { return uye(kod) && get(uyeYolu(kod)).data.rol == 'yonetici'; }
+
+    match /isletmeler/{kod} {
+      allow get: if girisli();
+      allow create: if girisli() && request.resource.data.kuranUid == request.auth.uid;
+      allow update: if yonetici(kod);
+
+      // Yönetici kodu: yalnızca yöneticiler okur.
+      match /gizli/{doc} {
+        allow read: if yonetici(kod);
+        allow create: if girisli() && getAfter(yol(kod)).data.kuranUid == request.auth.uid;
+        allow update: if yonetici(kod);
+      }
+
+      // Yönetici olarak katılırken girilen kod; kimse okuyamaz, sadece kural karşılaştırır.
+      match /yoneticiKanit/{uid} {
+        allow create, update: if girisli() && request.auth.uid == uid;
+        allow read: if false;
+      }
+
+      match /kullanicilar/{uid} {
+        allow read: if uye(kod);
+        allow create, update: if girisli() && request.auth.uid == uid && existsAfter(yol(kod)) && (
+          request.resource.data.rol == 'kullanici'
+          || getAfter(yol(kod)).data.kuranUid == request.auth.uid
+          || getAfter(/databases/$(database)/documents/isletmeler/$(kod)/yoneticiKanit/$(uid)).data.kod
+               == get(/databases/$(database)/documents/isletmeler/$(kod)/gizli/ayar).data.yoneticiKodu
+          || (resource != null && resource.data.rol == request.resource.data.rol)
+        );
+        allow update, delete: if yonetici(kod);
+        allow delete: if girisli() && request.auth.uid == uid;
+      }
+
+      match /depolar/{id} {
+        allow read: if uye(kod);
+        allow write: if yonetici(kod);
+      }
+
+      match /urunler/{id} {
+        allow read: if uye(kod);
+        allow write: if yonetici(kod);
+      }
+
+      match /partiler/{id} {
+        allow read: if uye(kod);
+        allow create: if uye(kod);
+        allow update: if yonetici(kod)
+          || (uye(kod) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['miktar']));
+        allow delete: if yonetici(kod) || (uye(kod) && resource.data.miktar <= 0.0001);
+      }
+
+      match /hareketler/{id} {
+        allow read: if uye(kod);
+        allow create: if yonetici(kod) || (uye(kod) && request.resource.data.uid == request.auth.uid);
+        allow update, delete: if yonetici(kod);
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-package com.yemekhane.uruntakip.data
+package com.yemekhane.uruntakip.yerel
 
 import android.content.Context
 import androidx.room.Database

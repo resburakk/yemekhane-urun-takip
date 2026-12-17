@@ -45,9 +45,9 @@ fun UrunFormDialog(
     urun: Urun?,
     depolar: List<Depo>,
     gruplar: List<String>,
-    varsayilanDepoId: Long?,
+    varsayilanDepoId: String?,
     iptal: () -> Unit,
-    kaydet: (ad: String, grup: String, birim: String, depoId: Long, miktar: Double, miat: Long?) -> Unit,
+    kaydet: (ad: String, grup: String, birim: String, depoId: String, miktar: Double, miat: Long?) -> Unit,
 ) {
     var ad by remember { mutableStateOf(urun?.ad ?: "") }
     var grup by remember { mutableStateOf(urun?.grup ?: "") }
@@ -126,9 +126,9 @@ fun StokDusDialog(
     partiler: List<Parti>,
     bugun: Long,
     uyariGun: Int,
-    baslangicParti: Long? = null,
+    baslangicParti: String? = null,
     iptal: () -> Unit,
-    kaydet: (partiId: Long?, miktar: Double, aciklama: String) -> Unit,
+    kaydet: (partiId: String?, miktar: Double, aciklama: String) -> Unit,
 ) {
     var secili by remember { mutableStateOf(baslangicParti) }
     var miktar by remember { mutableStateOf("") }

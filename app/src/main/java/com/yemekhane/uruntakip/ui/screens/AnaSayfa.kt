@@ -62,9 +62,9 @@ fun AnaSayfa(
     depolar: List<Depo>,
     bugun: Long,
     uyariGun: Int,
-    urunAc: (Long) -> Unit,
+    urunAc: (String) -> Unit,
     durumListesi: (Set<Durum>) -> Unit,
-    depoAc: (Long) -> Unit,
+    depoAc: (String) -> Unit,
 ) {
     val uyarilar = ozetler.flatMap { o ->
         o.partiler.map { p -> UyariSatiri(o, p, durumHesapla(p.miat, bugun, uyariGun)) }

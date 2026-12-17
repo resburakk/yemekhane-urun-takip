@@ -45,7 +45,22 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.yemekhane.uruntakip.data.ozetle
 import com.yemekhane.uruntakip.data.sadele
+import com.yemekhane.uruntakip.data.Oturum
 import com.yemekhane.uruntakip.ui.screens.AnaSayfa
+import com.yemekhane.uruntakip.ui.screens.AyarYokEkrani
+import com.yemekhane.uruntakip.ui.screens.GirisEkrani
+import com.yemekhane.uruntakip.ui.screens.KullanicilarEkrani
+import com.yemekhane.uruntakip.ui.screens.YukleniyorEkrani
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import com.yemekhane.uruntakip.ui.screens.AyarlarEkrani
 import com.yemekhane.uruntakip.ui.screens.DepolarEkrani
 import com.yemekhane.uruntakip.ui.screens.ExcelOnayDialog
@@ -71,7 +86,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val ayarlar by vm.ayarlar.collectAsStateWithLifecycle()
-            UrunTakipTheme(tema = ayarlar.tema) { Uygulama(vm) }
+            UrunTakipTheme(tema = ayarlar.tema) {
+                Surface(color = MaterialTheme.colorScheme.background) { Kok(vm) }
+            }
         }
     }
 }
@@ -83,13 +100,45 @@ private fun NavHostController.sekmeyeGit(rota: String) = navigate(rota) {
 }
 
 @Composable
-private fun Uygulama(vm: MainViewModel) {
+private fun Kok(vm: MainViewModel) {
     val ctx = LocalContext.current
+    val ekran by vm.ekran.collectAsStateWithLifecycle()
+    val islemde by vm.islemde.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.mesajlar.collect { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() } }
+    when (val e = ekran) {
+        Ekran.Yukleniyor -> YukleniyorEkrani()
+        Ekran.AyarYok -> AyarYokEkrani()
+        is Ekran.Giris -> {
+            val yerel by vm.yerelUrun.collectAsStateWithLifecycle()
+            GirisEkrani(e.hata, islemde, vm.kayitliAd(), yerel,
+                kur = { i, a, k -> vm.isletmeKur(i, a, k) }, katil = { k, a, y -> vm.katil(k, a, y) })
+        }
+        is Ekran.Hazir -> Uygulama(vm, e.oturum)
+    }
+    val yeniKod by vm.yeniYoneticiKodu.collectAsStateWithLifecycle()
+    yeniKod?.let { kod ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("İşletme kuruldu") },
+            text = {
+                Text("Yönetici kodunuz: $kod\n\nBu kodu bir yere not edin. Telefonu değiştirirseniz yönetici olarak geri dönmek için gerekir. " +
+                    "Çalışanlara yalnızca işletme kodunu verin; Ayarlar > Kullanıcılar ve yetkiler bölümünden paylaşabilirsiniz.")
+            },
+            confirmButton = { TextButton(onClick = { vm.yeniYoneticiKodu.value = null }) { Text("Not ettim") } },
+        )
+    }
+}
+
+@Composable
+private fun Uygulama(vm: MainViewModel, oturum: Oturum) {
+    val ctx = LocalContext.current
+    val yonetici = oturum.yonetici
+    val kullanicilar by vm.kullanicilar.collectAsStateWithLifecycle()
+    val islemde by vm.islemde.collectAsStateWithLifecycle()
     val ayarlar by vm.ayarlar.collectAsStateWithLifecycle()
     val depolar by vm.depolar.collectAsStateWithLifecycle()
     val urunler by vm.urunler.collectAsStateWithLifecycle()
     val partiler by vm.partiler.collectAsStateWithLifecycle()
-    val hareketler by vm.hareketler.collectAsStateWithLifecycle()
     val bugun by vm.bugun.collectAsStateWithLifecycle()
     val depoSuzgeci by vm.depoSuzgeci.collectAsStateWithLifecycle()
     val durumSuzgeci by vm.durumSuzgeci.collectAsStateWithLifecycle()
@@ -112,16 +161,21 @@ private fun Uygulama(vm: MainViewModel) {
     val altMenuGorunur = rota == null || sekmeler.any { it.rota == rota }
     var yeniUrun by remember { mutableStateOf(false) }
 
-    fun urunAc(id: Long) = nav.navigate("urun/$id")
+    fun urunAc(id: String) = nav.navigate("urun/$id")
 
     excelPlan?.let { plan ->
-        ExcelOnayDialog(plan, depolar, iptal = { vm.excelIptal() }) { mod, depo -> vm.excelUygula(mod, depo, mesaj) }
+        ExcelOnayDialog(plan, depolar, iptal = { vm.excelIptal() }) { mod, depo -> vm.excelUygula(mod, depo) }
     }
     if (yeniUrun) {
         UrunFormDialog(null, depolar, gruplar, depoSuzgeci, iptal = { yeniUrun = false }) { ad, grup, birim, depoId, miktar, miat ->
             yeniUrun = false
-            vm.urunEkle(ad, grup, birim, depoId, miktar, miat, mesaj) { urunAc(it) }
+            vm.urunEkle(ad, grup, birim, depoId, miktar, miat) { urunAc(it) }
         }
+    }
+
+    if (islemde) {
+        AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text("Lütfen bekleyin") },
+            text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(); Spacer(Modifier.width(16.dp)); Text("Buluta yazılıyor…") } })
     }
 
     Scaffold(
@@ -172,6 +226,7 @@ private fun Uygulama(vm: MainViewModel) {
                     yeniUrun = {
                         if (depolar.isEmpty()) mesaj("Önce Depolar sekmesinden bir depo ekleyin") else yeniUrun = true
                     },
+                    yonetici = yonetici,
                 )
             }
             composable("depolar") {
@@ -181,38 +236,55 @@ private fun Uygulama(vm: MainViewModel) {
                         vm.depoSuzgeci.value = id; vm.durumSuzgeci.value = null
                         nav.sekmeyeGit("urunler")
                     },
-                    ekle = { vm.depoEkle(it, mesaj) },
-                    adDegistir = { d, ad -> vm.depoGuncelle(d, ad, mesaj) },
-                    sil = { d, hedef -> vm.depoSil(d.id, hedef, mesaj) },
+                    ekle = { vm.depoEkle(it) },
+                    adDegistir = { d, ad -> vm.depoGuncelle(d, ad) },
+                    sil = { d, hedef -> vm.depoSil(d.id, hedef) },
+                    yonetici = yonetici,
                 )
             }
             composable("ayarlar") {
                 AyarlarEkrani(
+                    oturum = oturum, kullaniciSayisi = kullanicilar.size,
+                    kullanicilarAc = { nav.navigate("kullanicilar") },
+                    adDegistir = { vm.adDegistir(it) },
+                    cikisYap = { vm.cikisYap() },
                     ayarlar = ayarlar, surum = surum,
                     kaydet = { vm.ayarKaydet(it) },
                     dosyaAdi = { vm.dosyaAdi(it) },
-                    excelOku = { vm.excelOku(it, mesaj) },
-                    excelKaydet = { vm.excelKaydet(it, mesaj) },
-                    excelPaylas = { vm.excelPaylas(mesaj) },
-                    yedekAl = { vm.yedekAl(it, mesaj) },
-                    yedekPaylas = { vm.yedekPaylas(mesaj) },
-                    yedekYukle = { vm.yedektenYukle(it, mesaj) },
+                    excelOku = { vm.excelOku(it) },
+                    excelKaydet = { vm.excelKaydet(it) },
+                    excelPaylas = { vm.excelPaylas() },
+                    yedekAl = { vm.yedekAl(it) },
+                    yedekPaylas = { vm.yedekPaylas() },
+                    yedekYukle = { vm.yedektenYukle(it) },
                 )
             }
-            composable("urun/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
-                val id = e.arguments?.getLong("id") ?: 0L
+            composable("kullanicilar") {
+                KullanicilarEkrani(
+                    oturum = oturum, kullanicilar = kullanicilar,
+                    geri = { nav.popBackStack() },
+                    yoneticiKodunuGetir = { vm.yoneticiKodunuGetir() },
+                    rolDegistir = { k, y -> vm.rolDegistir(k, y) },
+                    cikar = { vm.kullaniciCikar(it) },
+                )
+            }
+            composable("urun/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                val id = e.arguments?.getString("id") ?: ""
                 val ozet = ozetler.firstOrNull { it.urun.id == id }
+                val hareketAkisi = remember(id) { vm.urunHareketleri(id) }
+                val hareketler by hareketAkisi.collectAsStateWithLifecycle(emptyList())
                 UrunDetay(
                     ozet = ozet, depolar = depolar, gruplar = gruplar,
-                    hareketler = hareketler.filter { it.urunId == id },
+                    hareketler = hareketler.sortedByDescending { it.zaman },
                     bugun = bugun, uyariGun = ayarlar.uyariGun,
                     geri = { nav.popBackStack() },
-                    urunGuncelle = { vm.urunGuncelle(it, mesaj) },
-                    urunSil = { nav.popBackStack(); vm.urunSil(id, mesaj) },
-                    stokGirisi = { m, miat, a -> vm.stokGirisi(id, m, miat, a, mesaj) },
-                    stokDus = { pid, m, a -> vm.stokDus(id, pid, m, a, mesaj) },
-                    partiDuzenle = { p, m, miat -> vm.partiDuzenle(p, m, miat, mesaj) },
-                    partiSil = { vm.partiSil(it, mesaj) },
+                    urunGuncelle = { vm.urunGuncelle(it) },
+                    urunSil = { nav.popBackStack(); vm.urunSil(id) },
+                    stokGirisi = { m, miat, a -> vm.stokGirisi(id, m, miat, a) },
+                    stokDus = { pid, m, a -> vm.stokDus(id, pid, m, a) },
+                    partiDuzenle = { p, m, miat -> vm.partiDuzenle(p, m, miat) },
+                    partiSil = { vm.partiSil(it) },
+                    yonetici = yonetici,
                 )
             }
         }

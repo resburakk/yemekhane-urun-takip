@@ -7,6 +7,11 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Firebase ayar dosyası depoya yüklendiyse bulut bağlantısı etkinleşir.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.yemekhane.uruntakip"
     compileSdk = 36
@@ -18,7 +23,7 @@ android {
         // Her GitHub derlemesinde sürüm numarası artar; yeni APK eskisinin üzerine güncelleme olarak kurulur.
         val derlemeNo = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 1 + derlemeNo
-        versionName = "1.0.$derlemeNo"
+        versionName = "2.0.$derlemeNo"
     }
 
     // Sabit imza: tüm derlemeler aynı anahtarla imzalanır, böylece silmeden güncellenebilir.
@@ -68,4 +73,9 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.15.0"))
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-auth")
 }

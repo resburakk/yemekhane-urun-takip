@@ -61,12 +61,13 @@ fun UrunlerEkrani(
     ozetler: List<UrunOzet>,
     depolar: List<Depo>,
     bugun: Long,
-    depoSuzgeci: Long?,
-    depoSec: (Long?) -> Unit,
+    depoSuzgeci: String?,
+    depoSec: (String?) -> Unit,
     durumSuzgeci: Set<Durum>?,
     durumTemizle: () -> Unit,
-    urunAc: (Long) -> Unit,
+    urunAc: (String) -> Unit,
     yeniUrun: () -> Unit,
+    yonetici: Boolean,
 ) {
     var arama by rememberSaveable { mutableStateOf("") }
     val q = sadele(arama)
@@ -132,7 +133,7 @@ fun UrunlerEkrani(
                 }
             }
         }
-        ExtendedFloatingActionButton(
+        if (yonetici) ExtendedFloatingActionButton(
             onClick = yeniUrun,
             icon = { Icon(Icons.Outlined.Add, null) },
             text = { Text("Yeni Ürün") },

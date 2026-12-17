@@ -70,7 +70,7 @@ data class UrunOzet(
 
 fun ozetle(urunler: List<Urun>, depolar: List<Depo>, partiler: List<Parti>, bugun: Long, uyariGun: Int): List<UrunOzet> {
     val depoMap = depolar.associateBy { it.id }
-    val partiMap = partiler.groupBy { it.urunId }
+    val partiMap = partiler.filter { it.miktar > 1e-9 }.groupBy { it.urunId }
     return urunler.map { u ->
         val ps = (partiMap[u.id] ?: emptyList()).sortedWith(compareBy(nullsLast()) { it.miat })
         val enYakin = ps.mapNotNull { it.miat }.minOrNull()

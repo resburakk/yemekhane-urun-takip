@@ -1,4 +1,4 @@
-package com.yemekhane.uruntakip.data
+package com.yemekhane.uruntakip.yerel
 
 import androidx.room.Dao
 import androidx.room.Delete

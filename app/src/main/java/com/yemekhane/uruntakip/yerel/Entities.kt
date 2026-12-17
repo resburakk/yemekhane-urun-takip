@@ -1,4 +1,4 @@
-package com.yemekhane.uruntakip.data
+package com.yemekhane.uruntakip.yerel
 
 import androidx.room.Entity
 import androidx.room.Index
@@ -42,8 +42,3 @@ data class Hareket(
     val aciklama: String,
 )
 
-object HareketTip {
-    const val GIRIS = "GIRIS"
-    const val CIKIS = "CIKIS"
-    const val DUZELTME = "DUZELTME"
-}

@@ -8,36 +8,76 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yemekhane.uruntakip.data.AktarmaModu
-import com.yemekhane.uruntakip.data.AppDatabase
 import com.yemekhane.uruntakip.data.Ayarlar
+import com.yemekhane.uruntakip.data.BaslangicKaynak
+import com.yemekhane.uruntakip.data.Bulut
 import com.yemekhane.uruntakip.data.Depo
 import com.yemekhane.uruntakip.data.Durum
 import com.yemekhane.uruntakip.data.Excel
 import com.yemekhane.uruntakip.data.ExcelPlan
+import com.yemekhane.uruntakip.data.Hareket
+import com.yemekhane.uruntakip.data.Kullanici
+import com.yemekhane.uruntakip.data.Oturum
 import com.yemekhane.uruntakip.data.Parti
 import com.yemekhane.uruntakip.data.Prefs
-import com.yemekhane.uruntakip.data.Repository
+import com.yemekhane.uruntakip.data.Rol
 import com.yemekhane.uruntakip.data.Urun
 import com.yemekhane.uruntakip.data.bugunGun
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 
+sealed interface Ekran {
+    data object Yukleniyor : Ekran
+    data object AyarYok : Ekran
+    data class Giris(val hata: String? = null) : Ekran
+    data class Hazir(val oturum: Oturum) : Ekran
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
-    private val repo = Repository(AppDatabase.al(app), prefs)
+    private val bulut = Bulut(app, prefs)
 
-    val depolar = repo.depolar.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val urunler = repo.urunler.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val partiler = repo.partiler.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val hareketler = repo.hareketler.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val _ekran = MutableStateFlow<Ekran>(Ekran.Yukleniyor)
+    val ekran: StateFlow<Ekran> = _ekran.asStateFlow()
+
+    private val _mesajlar = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val mesajlar = _mesajlar.asSharedFlow()
+    private fun mesaj(m: String) { _mesajlar.tryEmit(m) }
+
+    private val _islemde = MutableStateFlow(false)
+    val islemde: StateFlow<Boolean> = _islemde.asStateFlow()
+
+    /** Yeni işletme kurulunca yöneticiye bir kez gösterilir. */
+    val yeniYoneticiKodu = MutableStateFlow<String?>(null)
+
+    private val oturumAkisi = MutableStateFlow<Oturum?>(null)
+    val oturum: StateFlow<Oturum?> = oturumAkisi.asStateFlow()
+
+    private fun <T> oturumla(blok: (Oturum) -> Flow<List<T>>): StateFlow<List<T>> =
+        oturumAkisi.flatMapLatest { o -> if (o == null) flowOf(emptyList()) else blok(o) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val depolar = oturumla { bulut.depolar(it.kod) }
+    val urunler = oturumla { bulut.urunler(it.kod) }
+    val partiler = oturumla { bulut.partiler(it.kod) }
+    val kullanicilar = oturumla { bulut.kullanicilar(it.kod) }
 
     private val _ayarlar = MutableStateFlow(prefs.oku())
     val ayarlar: StateFlow<Ayarlar> = _ayarlar.asStateFlow()
@@ -45,28 +85,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _bugun = MutableStateFlow(bugunGun())
     val bugun: StateFlow<Long> = _bugun.asStateFlow()
 
-    /** Ürünler ekranındaki süzgeçler (Ana Sayfa ve Depolar'dan da ayarlanır). */
-    val depoSuzgeci = MutableStateFlow<Long?>(null)
+    val depoSuzgeci = MutableStateFlow<String?>(null)
     val durumSuzgeci = MutableStateFlow<Set<Durum>?>(null)
 
     private val _excelPlan = MutableStateFlow<ExcelPlan?>(null)
     val excelPlan: StateFlow<ExcelPlan?> = _excelPlan.asStateFlow()
 
-    private val _hazir = MutableStateFlow(false)
-    val hazir: StateFlow<Boolean> = _hazir.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            runCatching { repo.ilkKurulum() }
-            _hazir.value = true
-        }
-    }
+    private val _yerelUrun = MutableStateFlow(0)
+    val yerelUrun: StateFlow<Int> = _yerelUrun.asStateFlow()
 
     private val ctx get() = getApplication<Application>()
 
+    init {
+        bulut.hataBildir = com.yemekhane.uruntakip.data.HataBildir { mesaj(it) }
+        if (!bulut.ayarli) {
+            _ekran.value = Ekran.AyarYok
+        } else {
+            viewModelScope.launch {
+                _yerelUrun.value = bulut.yerelUrunSayisi()
+                if (prefs.kod == null) { _ekran.value = Ekran.Giris(); return@launch }
+                runCatching { bulut.oturumYukle() }
+                    .onSuccess { o -> if (o != null) oturumAc(o) else _ekran.value = Ekran.Giris("Bu telefonun işletmeden kaydı silinmiş. Yeniden katılın.") }
+                    .onFailure {
+                        // İnternet yoksa son bilinen oturumla açılır; veriler telefondaki önbellekten gelir.
+                        val kod = prefs.kod
+                        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+                        if (kod != null && uid != null) oturumAc(Oturum(kod, kod, uid, prefs.ad, Rol.KULLANICI))
+                        else _ekran.value = Ekran.Giris("Bağlanılamadı: ${it.message ?: "internet bağlantısını kontrol edin"}")
+                    }
+            }
+        }
+        // Boşalan partileri temizle (yalnızca yöneticiler değil, herkes silebilir).
+        viewModelScope.launch {
+            partiler.collectLatest { ps -> oturumAkisi.value?.let { bulut.bosPartileriTemizle(it, ps) } }
+        }
+    }
+
+    private fun oturumAc(o: Oturum) {
+        oturumAkisi.value = o
+        _ekran.value = Ekran.Hazir(o)
+        viewModelScope.launch {
+            bulut.benim(o.kod, o.uid).collectLatest { k ->
+                val simdiki = oturumAkisi.value ?: return@collectLatest
+                if (k == null) {
+                    bulut.cikis(); oturumAkisi.value = null
+                    _ekran.value = Ekran.Giris("Yönetici sizi işletmeden çıkardı.")
+                } else if (k.rol != simdiki.rol || k.ad != simdiki.ad) {
+                    val yeni = simdiki.copy(rol = k.rol, ad = k.ad)
+                    oturumAkisi.value = yeni; _ekran.value = Ekran.Hazir(yeni)
+                }
+            }
+        }
+    }
+
     fun gunuYenile() { _bugun.value = bugunGun() }
 
-    private fun calistir(mesaj: (String) -> Unit, basarili: String? = null, blok: suspend () -> Unit) {
+    private fun o(): Oturum? = oturumAkisi.value
+
+    private fun yonetimGerekli(): Oturum? {
+        val o = o() ?: return null
+        if (!o.yonetici) { mesaj("Bu işlem yalnızca yöneticiler içindir"); return null }
+        return o
+    }
+
+    private fun calistir(basarili: String? = null, blok: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { blok() }
                 .onSuccess { if (basarili != null) mesaj(basarili) }
@@ -74,44 +156,100 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Giriş ----------
+    fun isletmeKur(isletmeAdi: String, ad: String, kaynak: BaslangicKaynak) = viewModelScope.launch {
+        _islemde.value = true
+        runCatching { bulut.isletmeKur(isletmeAdi, ad, kaynak) }
+            .onSuccess { (o, kod) -> yeniYoneticiKodu.value = kod; oturumAc(o) }
+            .onFailure { _ekran.value = Ekran.Giris("İşletme kurulamadı: ${it.message ?: "internet bağlantısını kontrol edin"}") }
+        _islemde.value = false
+    }
+
+    fun katil(kod: String, ad: String, yoneticiKodu: String?) = viewModelScope.launch {
+        _islemde.value = true
+        runCatching { bulut.katil(kod, ad, yoneticiKodu) }
+            .onSuccess { oturumAc(it) }
+            .onFailure { _ekran.value = Ekran.Giris(it.message ?: "Katılınamadı") }
+        _islemde.value = false
+    }
+
+    fun cikisYap() {
+        bulut.cikis(); oturumAkisi.value = null
+        depoSuzgeci.value = null; durumSuzgeci.value = null
+        _ekran.value = Ekran.Giris()
+    }
+
+    fun kayitliAd() = prefs.ad
+
+    suspend fun yoneticiKodunuGetir(): String? = o()?.let { bulut.yoneticiKodu(it.kod) }
+
     // ---------- Ayarlar ----------
     fun ayarKaydet(a: Ayarlar) { prefs.kaydet(a); _ayarlar.value = a }
 
-    // ---------- Depolar ----------
-    fun depoEkle(ad: String, mesaj: (String) -> Unit, sonra: (Long) -> Unit = {}) = viewModelScope.launch {
-        if (ad.isBlank()) return@launch
-        if (depolar.value.any { it.ad.equals(ad.trim(), ignoreCase = true) }) { mesaj("Bu isimde bir depo zaten var"); return@launch }
-        sonra(repo.depoEkle(ad))
+    fun adDegistir(ad: String) { val o = o() ?: return; if (ad.isNotBlank()) bulut.adDegistir(o, ad) }
+
+    // ---------- Kullanıcılar ----------
+    fun rolDegistir(k: Kullanici, yonetici: Boolean) {
+        val o = yonetimGerekli() ?: return
+        if (!yonetici && k.uid == o.uid && kullanicilar.value.count { it.yonetici } <= 1) {
+            mesaj("En az bir yönetici kalmalı"); return
+        }
+        bulut.rolDegistir(o, k, if (yonetici) Rol.YONETICI else Rol.KULLANICI)
+        mesaj(if (yonetici) "${k.ad} artık yönetici" else "${k.ad} artık kullanıcı")
     }
 
-    fun depoGuncelle(d: Depo, ad: String, mesaj: (String) -> Unit) =
-        calistir(mesaj) { if (ad.isNotBlank()) repo.depoGuncelle(d, ad) }
+    fun kullaniciCikar(k: Kullanici) {
+        val o = yonetimGerekli() ?: return
+        if (k.uid == o.uid) { mesaj("Kendinizi çıkaramazsınız; Ayarlar'dan çıkış yapın"); return }
+        bulut.kullaniciCikar(o, k); mesaj("${k.ad} çıkarıldı")
+    }
 
-    fun depoSil(id: Long, tasi: Long?, mesaj: (String) -> Unit) = calistir(mesaj, "Depo silindi") {
-        repo.depoSil(id, tasi)
+    // ---------- Depolar ----------
+    fun depoEkle(ad: String) {
+        val o = yonetimGerekli() ?: return
+        if (ad.isBlank()) return
+        if (depolar.value.any { it.ad.equals(ad.trim(), ignoreCase = true) }) { mesaj("Bu isimde bir depo zaten var"); return }
+        bulut.depoEkle(o, ad)
+    }
+
+    fun depoGuncelle(d: Depo, ad: String) { val o = yonetimGerekli() ?: return; if (ad.isNotBlank()) bulut.depoGuncelle(o, d, ad) }
+
+    fun depoSil(id: String, tasi: String?) {
+        val o = yonetimGerekli() ?: return
         if (depoSuzgeci.value == id) depoSuzgeci.value = null
+        calistir("Depo silindi") { bulut.depoSil(o, id, tasi, urunler.value, partiler.value) }
     }
 
     // ---------- Ürünler ----------
-    fun urunEkle(ad: String, grup: String, birim: String, depoId: Long, miktar: Double, miat: Long?, mesaj: (String) -> Unit, sonra: (Long) -> Unit) =
-        viewModelScope.launch {
-            runCatching { repo.urunEkle(ad, grup, birim, depoId, miktar, miat) }
-                .onSuccess(sonra).onFailure { mesaj(it.message ?: "Ürün eklenemedi") }
-        }
+    fun urunEkle(ad: String, grup: String, birim: String, depoId: String, miktar: Double, miat: Long?, sonra: (String) -> Unit) {
+        val o = yonetimGerekli() ?: return
+        runCatching { bulut.urunEkle(o, ad, grup, birim, depoId, miktar, miat) }
+            .onSuccess(sonra).onFailure { mesaj(it.message ?: "Ürün eklenemedi") }
+    }
 
-    fun urunGuncelle(u: Urun, mesaj: (String) -> Unit) = calistir(mesaj, "Ürün güncellendi") { repo.urunGuncelle(u) }
-    fun urunSil(id: Long, mesaj: (String) -> Unit) = calistir(mesaj, "Ürün silindi") { repo.urunSil(id) }
+    fun urunGuncelle(u: Urun) { val o = yonetimGerekli() ?: return; bulut.urunGuncelle(o, u); mesaj("Ürün güncellendi") }
 
-    fun stokGirisi(urunId: Long, miktar: Double, miat: Long?, aciklama: String, mesaj: (String) -> Unit) =
-        calistir(mesaj, "Stok girişi yapıldı") { repo.stokGirisi(urunId, miktar, miat, aciklama) }
+    fun urunSil(id: String) {
+        val o = yonetimGerekli() ?: return
+        calistir("Ürün silindi") { bulut.urunSil(o, id, partiler.value) }
+    }
 
-    fun stokDus(urunId: Long, partiId: Long?, miktar: Double, aciklama: String, mesaj: (String) -> Unit) =
-        calistir(mesaj, "Stoktan düşüldü") { repo.stokDus(urunId, partiId, miktar, aciklama) }
+    fun urunHareketleri(urunId: String): Flow<List<Hareket>> = o()?.let { bulut.urunHareketleri(it.kod, urunId) } ?: emptyFlow()
 
-    fun partiDuzenle(p: Parti, miktar: Double, miat: Long?, mesaj: (String) -> Unit) =
-        calistir(mesaj, "Parti güncellendi") { repo.partiDuzenle(p, miktar, miat) }
+    fun stokGirisi(urunId: String, miktar: Double, miat: Long?, aciklama: String) {
+        val o = o() ?: return
+        runCatching { bulut.stokGirisi(o, urunId, miktar, miat, aciklama, partiler.value) }
+            .onSuccess { mesaj("Stok girişi yapıldı") }.onFailure { mesaj(it.message ?: "İşlem yapılamadı") }
+    }
 
-    fun partiSil(p: Parti, mesaj: (String) -> Unit) = calistir(mesaj, "Parti silindi") { repo.partiSil(p) }
+    fun stokDus(urunId: String, partiId: String?, miktar: Double, aciklama: String) {
+        val o = o() ?: return
+        runCatching { bulut.stokDus(o, urunId, partiId, miktar, aciklama, partiler.value) }
+            .onSuccess { mesaj("Stoktan düşüldü") }.onFailure { mesaj(it.message ?: "İşlem yapılamadı") }
+    }
+
+    fun partiDuzenle(p: Parti, miktar: Double, miat: Long?) { val o = yonetimGerekli() ?: return; bulut.partiDuzenle(o, p, miktar, miat) }
+    fun partiSil(p: Parti) { val o = yonetimGerekli() ?: return; bulut.partiSil(o, p) }
 
     // ---------- Excel ----------
     fun dosyaAdi(uzanti: String): String = "Urun_Takip_${LocalDate.now()}.$uzanti"
@@ -122,59 +260,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull() ?: "Excel dosyası"
 
-    fun excelOku(uri: Uri, mesaj: (String) -> Unit) = viewModelScope.launch {
-        runCatching {
-            withContext(Dispatchers.IO) {
-                ctx.contentResolver.openInputStream(uri)!!.use { Excel.oku(it) }
-            }
-        }.onSuccess { _excelPlan.value = ExcelPlan(uriAdi(uri), it) }
-            .onFailure { mesaj("Excel okunamadı: ${it.message ?: "bilinmeyen hata"}") }
+    fun excelOku(uri: Uri) {
+        yonetimGerekli() ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { Excel.oku(it) } } }
+                .onSuccess { _excelPlan.value = ExcelPlan(uriAdi(uri), it) }
+                .onFailure { mesaj("Excel okunamadı: ${it.message ?: "bilinmeyen hata"}") }
+        }
     }
 
     fun excelIptal() { _excelPlan.value = null }
 
-    fun excelUygula(mod: AktarmaModu, varsayilanDepo: Long?, mesaj: (String) -> Unit) {
+    fun excelUygula(mod: AktarmaModu, varsayilanDepo: String?) {
         val plan = _excelPlan.value ?: return
+        val o = yonetimGerekli() ?: return
         _excelPlan.value = null
-        calistir(mesaj) {
-            val n = repo.excelUygula(plan, mod, varsayilanDepo)
-            mesaj("Excel aktarıldı: $n satır stok eklendi")
+        viewModelScope.launch {
+            _islemde.value = true
+            runCatching { bulut.excelUygula(o, plan, mod, varsayilanDepo, depolar.value, urunler.value, partiler.value) }
+                .onSuccess { mesaj("Excel aktarıldı: $it satır stok eklendi") }
+                .onFailure { mesaj("Aktarılamadı: ${it.message}") }
+            _islemde.value = false
         }
     }
 
-    private suspend fun excelBaytlari(): ByteArray = withContext(Dispatchers.IO) {
-        repo.excelYaz(_bugun.value, _ayarlar.value.uyariGun)
+    private suspend fun excelBaytlari(): ByteArray {
+        val o = o() ?: error("Oturum yok")
+        val hareketler = runCatching { bulut.tumHareketler(o.kod) }.getOrDefault(emptyList())
+        return withContext(Dispatchers.Default) {
+            Excel.yaz(depolar.value, urunler.value, partiler.value.filter { it.miktar > 1e-9 }, hareketler, _bugun.value, _ayarlar.value.uyariGun)
+        }
     }
 
-    fun excelKaydet(uri: Uri, mesaj: (String) -> Unit) = calistir(mesaj, "Excel dosyası kaydedildi") {
+    fun excelKaydet(uri: Uri) = calistir("Excel dosyası kaydedildi") {
         val b = excelBaytlari()
         withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(b) } }
     }
 
-    fun excelPaylas(mesaj: (String) -> Unit) = calistir(mesaj) {
-        val b = excelBaytlari()
-        paylas(dosyaAdi("xlsx"), b, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Ürün Takip listesi")
+    fun excelPaylas() = calistir {
+        paylas(dosyaAdi("xlsx"), excelBaytlari(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Ürün Takip listesi")
     }
 
     // ---------- Yedek ----------
-    fun yedekAl(uri: Uri, mesaj: (String) -> Unit) = calistir(mesaj, "Yedek telefona kaydedildi") {
-        val json = repo.yedekJson(_ayarlar.value)
+    private suspend fun yedek(): String {
+        val o = o() ?: error("Oturum yok")
+        return bulut.yedekJson(o, depolar.value, urunler.value, partiler.value, _ayarlar.value)
+    }
+
+    fun yedekAl(uri: Uri) = calistir("Yedek telefona kaydedildi") {
+        val json = yedek()
         withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) } }
     }
 
-    fun yedekPaylas(mesaj: (String) -> Unit) = calistir(mesaj) {
-        val json = repo.yedekJson(_ayarlar.value)
-        paylas("Urun_Takip_Yedek_${LocalDate.now()}.json", json.toByteArray(), "application/json", "Ürün Takip yedeği")
+    fun yedekPaylas() = calistir {
+        paylas("Urun_Takip_Yedek_${LocalDate.now()}.json", yedek().toByteArray(), "application/json", "Ürün Takip yedeği")
     }
 
-    fun yedektenYukle(uri: Uri, mesaj: (String) -> Unit) = calistir(mesaj) {
-        val json = withContext(Dispatchers.IO) {
-            ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+    fun yedektenYukle(uri: Uri) {
+        val o = yonetimGerekli() ?: return
+        viewModelScope.launch {
+            _islemde.value = true
+            runCatching {
+                val json = withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                bulut.yedektenYukle(o, json, depolar.value, urunler.value, partiler.value)
+            }.onSuccess {
+                depoSuzgeci.value = null; durumSuzgeci.value = null
+                mesaj("Yedek yüklendi: $it ürün")
+            }.onFailure { mesaj("Yedek yüklenemedi: ${it.message}") }
+            _islemde.value = false
         }
-        val n = repo.yedektenYukle(json)
-        _ayarlar.value = prefs.oku()
-        depoSuzgeci.value = null; durumSuzgeci.value = null
-        mesaj("Yedek yüklendi: $n ürün")
     }
 
     private suspend fun paylas(ad: String, veri: ByteArray, tip: String, baslik: String) {

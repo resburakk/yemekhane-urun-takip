@@ -53,10 +53,11 @@ import com.yemekhane.uruntakip.ui.theme.Yesil
 fun DepolarEkrani(
     depolar: List<Depo>,
     ozetler: List<UrunOzet>,
-    depoAc: (Long) -> Unit,
+    depoAc: (String) -> Unit,
     ekle: (String) -> Unit,
     adDegistir: (Depo, String) -> Unit,
-    sil: (Depo, Long?) -> Unit,
+    sil: (Depo, String?) -> Unit,
+    yonetici: Boolean,
 ) {
     var yeni by remember { mutableStateOf(false) }
     var duzenlenen by remember { mutableStateOf<Depo?>(null) }
@@ -70,7 +71,7 @@ fun DepolarEkrani(
         ) {
             item {
                 Text("Depolar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Ürün eklerken bu depolardan birini seçersiniz. Depoya dokununca içindeki ürünler açılır.",
+                Text(if (yonetici) "Ürün eklerken bu depolardan birini seçersiniz. Depoya dokununca içindeki ürünler açılır." else "Depoya dokununca içindeki ürünler açılır.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             }
@@ -95,7 +96,7 @@ fun DepolarEkrani(
                             Spacer(Modifier.height(4.dp))
                             if (uyari > 0) Rozet("$uyari ürün dikkat istiyor", TuruncuKoyu) else Rozet("Sorun yok", Yesil)
                         }
-                        Box {
+                        if (yonetici) Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Depo işlemleri") }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text("Yeniden adlandır") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) },
@@ -109,7 +110,7 @@ fun DepolarEkrani(
                 }
             }
         }
-        ExtendedFloatingActionButton(
+        if (yonetici) ExtendedFloatingActionButton(
             onClick = { yeni = true },
             icon = { Icon(Icons.Outlined.Add, null) },
             text = { Text("Depo Ekle") },
@@ -137,7 +138,7 @@ fun DepolarEkrani(
 
 /** İçinde ürün olan depo silinirken ürünler başka depoya taşınır ya da ürünlerle birlikte silinir. */
 @Composable
-private fun DepoSilDialog(depo: Depo, sayi: Int, digerleri: List<Depo>, iptal: () -> Unit, sil: (Long?) -> Unit) {
+private fun DepoSilDialog(depo: Depo, sayi: Int, digerleri: List<Depo>, iptal: () -> Unit, sil: (String?) -> Unit) {
     var hedef by remember { mutableStateOf(digerleri.firstOrNull()) }
     var hepsiniSil by remember { mutableStateOf(false) }
     AlertDialog(

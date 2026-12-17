@@ -57,11 +57,21 @@ import com.yemekhane.uruntakip.data.AktarmaModu
 import com.yemekhane.uruntakip.data.Ayarlar
 import com.yemekhane.uruntakip.data.Depo
 import com.yemekhane.uruntakip.data.ExcelPlan
+import com.yemekhane.uruntakip.data.Oturum
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material3.OutlinedTextField
 import com.yemekhane.uruntakip.ui.theme.Turuncu
 import com.yemekhane.uruntakip.ui.theme.Yesil
 
 @Composable
 fun AyarlarEkrani(
+    oturum: Oturum,
+    kullaniciSayisi: Int,
+    kullanicilarAc: () -> Unit,
+    adDegistir: (String) -> Unit,
+    cikisYap: () -> Unit,
     ayarlar: Ayarlar,
     surum: String,
     kaydet: (Ayarlar) -> Unit,
@@ -80,6 +90,9 @@ fun AyarlarEkrani(
     val yedekOlustur = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(yedekAl) }
     val yedekSec = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(yedekYukle) }
     var geriYukleOnay by remember { mutableStateOf(false) }
+    var cikisOnay by remember { mutableStateOf(false) }
+    var adDuzenle by remember { mutableStateOf(false) }
+    val yonetici = oturum.yonetici
 
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState())
@@ -87,15 +100,40 @@ fun AyarlarEkrani(
     ) {
         Text("Ayarlar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
-        BolumBasligi("Excel")
+        BolumBasligi("İşletme")
         Grup {
-            Satir(Icons.Outlined.FileUpload, "Excel'den içe aktar", "Ürün listesini .xlsx dosyasından yükle", Yesil) {
-                excelSec.launch(arrayOf(
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    "application/vnd.ms-excel", "application/octet-stream",
-                ))
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Text(oturum.isletmeAdi, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("İşletme kodu: ${oturum.kod}", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(oturum.ad, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    if (yonetici) Rozet("Yönetici", Turuncu) else Rozet("Kullanıcı", Yesil)
+                }
             }
             Ayrac()
+            Satir(Icons.Outlined.Badge, "Adımı değiştir", "Hareketlerde görünen ad", Turuncu) { adDuzenle = true }
+            if (yonetici) {
+                Ayrac()
+                Satir(Icons.Outlined.Group, "Kullanıcılar ve yetkiler", "$kullaniciSayisi kişi · kod paylaş, yönetici yap, çıkar", Turuncu, kullanicilarAc)
+            }
+            Ayrac()
+            Satir(Icons.AutoMirrored.Outlined.Logout, "Bu telefonda çıkış yap", "Başka bir işletme koduyla girmek için", MaterialTheme.colorScheme.error) {
+                cikisOnay = true
+            }
+        }
+
+        BolumBasligi("Excel")
+        Grup {
+            if (yonetici) {
+                Satir(Icons.Outlined.FileUpload, "Excel'den içe aktar", "Ürün listesini .xlsx dosyasından yükle", Yesil) {
+                    excelSec.launch(arrayOf(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-excel", "application/octet-stream",
+                    ))
+                }
+                Ayrac()
+            }
             Satir(Icons.Outlined.FileDownload, "Excel olarak kaydet", "Telefona .xlsx dosyası kaydeder", Turuncu) {
                 excelOlustur.launch(dosyaAdi("xlsx"))
             }
@@ -110,9 +148,11 @@ fun AyarlarEkrani(
             }
             Ayrac()
             Satir(Icons.Outlined.Share, "Yedeği paylaş", "Yedeği Drive'a ya da başka bir yere gönder", Turuncu, yedekPaylas)
-            Ayrac()
-            Satir(Icons.Outlined.Restore, "Yedekten geri yükle", "Mevcut verinin yerine yedektekini koyar", MaterialTheme.colorScheme.error) {
-                geriYukleOnay = true
+            if (yonetici) {
+                Ayrac()
+                Satir(Icons.Outlined.Restore, "Yedekten geri yükle", "Ortak listenin yerine yedektekini koyar", MaterialTheme.colorScheme.error) {
+                    geriYukleOnay = true
+                }
             }
         }
 
@@ -165,13 +205,31 @@ fun AyarlarEkrani(
     if (geriYukleOnay) {
         OnayDialog(
             "Yedekten geri yükle",
-            "Uygulamadaki tüm depolar, ürünler ve geçmiş silinip seçeceğiniz yedekteki veriler yüklenecek. Emin değilseniz önce yedek alın.",
+            "Tüm telefonlardaki ortak depolar, ürünler ve geçmiş silinip seçeceğiniz yedekteki veriler yüklenecek. Emin değilseniz önce yedek alın.",
             "Yedek seç", iptal = { geriYukleOnay = false },
         ) {
             geriYukleOnay = false
             yedekSec.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
         }
     }
+    if (cikisOnay) {
+        OnayDialog("Çıkış yap", "Bu telefon işletmeden çıkış yapacak. Veriler silinmez; işletme koduyla yeniden girebilirsiniz." +
+            if (yonetici) " Yönetici olarak dönmek için yönetici kodu gerekir." else "", "Çıkış yap",
+            iptal = { cikisOnay = false }) { cikisOnay = false; cikisYap() }
+    }
+    if (adDuzenle) AdDialog(oturum.ad, iptal = { adDuzenle = false }) { adDegistir(it); adDuzenle = false }
+}
+
+@Composable
+private fun AdDialog(ad: String, iptal: () -> Unit, kaydet: (String) -> Unit) {
+    var yeni by remember { mutableStateOf(ad) }
+    AlertDialog(
+        onDismissRequest = iptal,
+        title = { Text("Adınız") },
+        text = { OutlinedTextField(yeni, { yeni = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(enabled = yeni.isNotBlank(), onClick = { kaydet(yeni) }) { Text("Kaydet") } },
+        dismissButton = { TextButton(onClick = iptal) { Text("Vazgeç") } },
+    )
 }
 
 @Composable
@@ -197,7 +255,7 @@ private fun Satir(ikon: ImageVector, baslik: String, alt: String, renk: Color, t
 
 /** Excel okunduktan sonra özet gösterir ve nasıl aktarılacağını sorar. */
 @Composable
-fun ExcelOnayDialog(plan: ExcelPlan, depolar: List<Depo>, iptal: () -> Unit, uygula: (AktarmaModu, Long?) -> Unit) {
+fun ExcelOnayDialog(plan: ExcelPlan, depolar: List<Depo>, iptal: () -> Unit, uygula: (AktarmaModu, String?) -> Unit) {
     var mod by remember { mutableStateOf(AktarmaModu.EKLE) }
     var depo by remember { mutableStateOf(depolar.firstOrNull()) }
     AlertDialog(
@@ -222,7 +280,7 @@ fun ExcelOnayDialog(plan: ExcelPlan, depolar: List<Depo>, iptal: () -> Unit, uyg
                 }
                 ModSatiri(mod == AktarmaModu.EKLE, "Mevcut listeye ekle", "Aynı ürün varsa miktarlar üstüne eklenir") { mod = AktarmaModu.EKLE }
                 ModSatiri(mod == AktarmaModu.DEGISTIR, "Listeyi Excel ile değiştir",
-                    "Tüm ürünler ve geçmiş silinir, Excel'deki liste yüklenir. Depolar kalır.") { mod = AktarmaModu.DEGISTIR }
+                    "Tüm telefonlarda ürünler ve geçmiş silinir, Excel'deki liste yüklenir. Depolar kalır.") { mod = AktarmaModu.DEGISTIR }
             }
         },
         confirmButton = {

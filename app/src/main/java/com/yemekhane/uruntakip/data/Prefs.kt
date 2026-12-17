@@ -7,9 +7,14 @@ data class Ayarlar(val tema: Int = 0, val uyariGun: Int = 7)
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
 
-    var kuruldu: Boolean
-        get() = sp.getBoolean("kuruldu", false)
-        set(v) { sp.edit().putBoolean("kuruldu", v).apply() }
+    /** Bu telefonun bağlı olduğu işletme kodu. */
+    var kod: String?
+        get() = sp.getString("isletmeKodu", null)
+        set(v) { sp.edit().putString("isletmeKodu", v).apply() }
+
+    var ad: String
+        get() = sp.getString("kisiAdi", "") ?: ""
+        set(v) { sp.edit().putString("kisiAdi", v).apply() }
 
     fun oku() = Ayarlar(tema = sp.getInt("tema", 0), uyariGun = sp.getInt("uyariGun", 7))
 

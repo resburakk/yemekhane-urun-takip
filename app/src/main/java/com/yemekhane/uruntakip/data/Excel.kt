@@ -147,7 +147,7 @@ object Excel {
         val depoMap = depolar.associateBy { it.id }
         val zamanBicim = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
         val har = ArrayList<List<XlsxYazici.X?>>()
-        har += listOf(b("TARİH"), b("DEPO"), b("ÜRÜN ADI"), b("İŞLEM"), b("MİKTAR"), b("BİRİM"), b("MİAT"), b("AÇIKLAMA"))
+        har += listOf(b("TARİH"), b("DEPO"), b("ÜRÜN ADI"), b("İŞLEM"), b("MİKTAR"), b("BİRİM"), b("MİAT"), b("AÇIKLAMA"), b("KİŞİ"))
         for (h in hareketler) {
             val u = urunMap[h.urunId] ?: continue
             val zaman = java.time.Instant.ofEpochMilli(h.zaman).atZone(java.time.ZoneId.systemDefault()).format(zamanBicim)
@@ -156,9 +156,9 @@ object Excel {
                 HareketTip.CIKIS -> "Çıkış" to XlsxYazici.Stil.CIKIS
                 else -> "Düzeltme" to XlsxYazici.Stil.KALIN
             }
-            har += listOf(m(zaman), m(depoMap[u.depoId]?.ad ?: ""), m(u.ad), m(islem, stil), n(h.miktar), m(u.birim), t(h.miat), m(h.aciklama))
+            har += listOf(m(zaman), m(depoMap[u.depoId]?.ad ?: ""), m(u.ad), m(islem, stil), n(h.miktar), m(u.birim), t(h.miat), m(h.aciklama), m(h.kisi))
         }
-        x.sayfa("Hareketler", har, listOf(17.0, 16.0, 30.0, 10.0, 10.0, 9.0, 13.0, 30.0))
+        x.sayfa("Hareketler", har, listOf(17.0, 16.0, 30.0, 10.0, 10.0, 9.0, 13.0, 30.0, 18.0))
 
         // 4) Depolar
         val dep = ArrayList<List<XlsxYazici.X?>>()
