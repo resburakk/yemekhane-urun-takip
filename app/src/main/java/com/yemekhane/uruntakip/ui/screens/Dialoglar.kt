@@ -231,3 +231,82 @@ fun DepoAdDialog(depo: Depo?, iptal: () -> Unit, kaydet: (String) -> Unit) {
         dismissButton = { TextButton(onClick = iptal) { Text("Vazgeç") } },
     )
 }
+
+/** Depolar arası transfer: hedef depo, hangi partiden ve ne kadar. */
+@Composable
+fun TransferDialog(
+    urun: Urun,
+    kaynakDepo: String,
+    depolar: List<Depo>,
+    partiler: List<Parti>,
+    bugun: Long,
+    uyariGun: Int,
+    iptal: () -> Unit,
+    kaydet: (hedefDepoId: String, partiId: String?, miktar: Double, aciklama: String) -> Unit,
+) {
+    val hedefler = depolar.filter { it.id != urun.depoId }
+    var hedef by remember { mutableStateOf<Depo?>(null) }
+    var secili by remember { mutableStateOf<String?>(null) }
+    var miktar by remember { mutableStateOf("") }
+    var aciklama by remember { mutableStateOf("") }
+    val toplam = partiler.sumOf { it.miktar }
+    val sinir = if (secili == null) toplam else partiler.firstOrNull { it.id == secili }?.miktar ?: 0.0
+    val m = miktarOku(miktar)
+    val fazla = m != null && m > sinir + 1e-9
+    AlertDialog(
+        onDismissRequest = iptal,
+        title = { Text("Depo Transferi") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(urun.ad, fontWeight = FontWeight.SemiBold)
+                Text("Şu an: $kaynakDepo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (hedefler.isEmpty()) {
+                    Text("Başka depo yok. Önce yöneticinin Depolar sekmesinden yeni depo eklemesi gerekir.",
+                        color = MaterialTheme.colorScheme.error)
+                } else {
+                    SecimAlani(
+                        etiket = "Hangi depoya?", deger = hedef?.ad ?: "", secenekler = hedefler.map { it.ad },
+                        secildi = { s -> hedef = hedefler.firstOrNull { it.ad == s } },
+                        leading = { Icon(Icons.Outlined.Warehouse, null) },
+                    )
+                }
+                Text("Hangi partiden?", style = MaterialTheme.typography.labelLarge)
+                SecimSatiri(secili == null, { secili = null }) {
+                    Column {
+                        Text("Otomatik")
+                        Text("Önce miadı en yakın olandan · toplam ${miktarYaz(toplam)} ${urun.birim}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                partiler.forEach { p ->
+                    SecimSatiri(secili == p.id, { secili = p.id }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${miktarYaz(p.miktar)} ${urun.birim}")
+                                Text("Miat: ${tarihYaz(p.miat)}", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            val d = durumHesapla(p.miat, bugun, uyariGun)
+                            if (d != Durum.UYGUN) DurumEtiketi(d)
+                        }
+                    }
+                }
+                MiktarAlani("Aktarılacak miktar", miktar, { miktar = it }, sonEk = urun.birim)
+                if (fazla) Text("En fazla ${miktarYaz(sinir)} ${urun.birim} aktarılabilir", color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { miktar = miktarYaz(sinir) }) { Text("Tümünü aktar") }
+                OutlinedTextField(aciklama, { aciklama = it }, label = { Text("Açıklama (isteğe bağlı)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Miat tarihleri korunur. Hedef depoda bu ürün yoksa orada da açılır.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = hedef != null && m != null && m > 0 && !fazla,
+                onClick = { kaydet(hedef!!.id, secili, m!!, aciklama) },
+            ) { Text("Aktar") }
+        },
+        dismissButton = { TextButton(onClick = iptal) { Text("Vazgeç") } },
+    )
+}

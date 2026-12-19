@@ -24,6 +24,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.outlined.Warehouse
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +88,7 @@ fun UrunDetay(
     stokDus: (String?, Double, String) -> Unit,
     partiDuzenle: (Parti, Double, Long?) -> Unit,
     partiSil: (Parti) -> Unit,
+    transfer: (hedefDepoId: String, partiId: String?, miktar: Double, aciklama: String) -> Unit,
     yonetici: Boolean,
 ) {
     var duzenle by remember { mutableStateOf(false) }
@@ -96,6 +99,7 @@ fun UrunDetay(
     var partiDuz by remember { mutableStateOf<Parti?>(null) }
     var partiSilOnay by remember { mutableStateOf<Parti?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var transferAcik by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -162,6 +166,11 @@ fun UrunDetay(
                         colors = ButtonDefaults.buttonColors(containerColor = Turuncu, contentColor = Color.White),
                     ) { Icon(Icons.Outlined.Remove, null); Spacer(Modifier.width(6.dp)); Text("Stoktan Düş") }
                 }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { transferAcik = true }, enabled = ozet.partiler.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(6.dp)); Text("Depo Transferi") }
                 BolumBasligi("Partiler (miat tarihine göre)")
                 if (ozet.partiler.isEmpty()) {
                     Text("Stokta bu üründen yok. Stok Girişi ile ekleyebilirsiniz.",
@@ -201,6 +210,10 @@ fun UrunDetay(
             StokDusDialog(u, ozet.partiler, bugun, uyariGun, dus, iptal = { dusAcik = false }) { pid, m, a ->
                 stokDus(pid, m, a); dusAcik = false
             }
+        }
+        if (transferAcik) {
+            TransferDialog(u, ozet.depo?.ad ?: "Depo yok", depolar, ozet.partiler, bugun, uyariGun,
+                iptal = { transferAcik = false }) { hedef, pid, m, a -> transfer(hedef, pid, m, a); transferAcik = false }
         }
         partiDuz?.let { p ->
             PartiDuzenleDialog(u, p, iptal = { partiDuz = null }) { m, miat -> partiDuzenle(p, m, miat); partiDuz = null }
@@ -258,6 +271,7 @@ private fun HareketSatiri(h: Hareket, birim: String) {
     val (renk, isaret, ad) = when (h.tip) {
         HareketTip.GIRIS -> Triple(Yesil, "+", "Giriş")
         HareketTip.CIKIS -> Triple(Kirmizi, "−", "Çıkış")
+        HareketTip.TRANSFER -> Triple(Turuncu, if (h.miktar >= 0) "+" else "−", "Transfer")
         else -> Triple(Gri, if (h.miktar >= 0) "+" else "−", "Düzeltme")
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

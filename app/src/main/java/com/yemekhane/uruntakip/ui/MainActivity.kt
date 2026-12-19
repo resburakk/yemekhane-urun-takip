@@ -285,6 +285,7 @@ private fun Uygulama(vm: MainViewModel, oturum: Oturum) {
                     stokDus = { pid, m, a -> vm.stokDus(id, pid, m, a) },
                     partiDuzenle = { p, m, miat -> vm.partiDuzenle(p, m, miat) },
                     partiSil = { vm.partiSil(it) },
+                    transfer = { hedef, pid, m, a -> ozet?.let { vm.transfer(it.urun, hedef, pid, m, a) } },
                     yonetici = yonetici,
                 )
             }

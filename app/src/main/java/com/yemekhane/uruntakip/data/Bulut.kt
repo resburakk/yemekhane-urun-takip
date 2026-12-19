@@ -382,6 +382,76 @@ class Bulut(private val ctx: Context, private val prefs: Prefs) {
         gonder(b)
     }
 
+    /**
+     * Depolar arası transfer.
+     * - Ürünün tüm stoğu taşınıyor ve hedef depoda aynı ürün yoksa ürün olduğu gibi taşınır (geçmişiyle birlikte).
+     * - Aksi hâlde miktar kaynaktan düşülür, hedef depodaki aynı ürünün aynı miatlı partisine eklenir
+     *   (hedefte ürün yoksa aynı ad/grup/birimle açılır).
+     * partiId null ise miadı en yakın partiden başlanır. Hedef depo adını döndürür.
+     */
+    fun transfer(
+        o: Oturum, urun: Urun, hedefDepo: Depo, kaynakDepoAdi: String, partiId: String?, miktar: Double, aciklama: String,
+        urunler: List<Urun>, partiler: List<Parti>,
+    ) {
+        require(hedefDepo.id != urun.depoId) { "Ürün zaten bu depoda" }
+        val urununkiler = partiler.filter { it.urunId == urun.id && it.miktar > 1e-9 }
+        val sirali = if (partiId != null) urununkiler.filter { it.id == partiId }
+        else urununkiler.sortedWith(compareBy(nullsLast()) { it.miat })
+        val mevcut = sirali.sumOf { it.miktar }
+        require(miktar > 0 && miktar <= mevcut + 1e-9) { "Stokta yalnızca ${miktarYaz(mevcut)} ${urun.birim} var" }
+        val not = aciklama.trim().let { if (it.isBlank()) "" else " · $it" }
+        val hedefUrun = urunler.firstOrNull {
+            it.depoId == hedefDepo.id && sadele(it.ad) == sadele(urun.ad) && sadele(it.birim) == sadele(urun.birim)
+        }
+        val toplam = urununkiler.sumOf { it.miktar }
+        val b = db.batch()
+
+        if (hedefUrun == null && miktar >= toplam - 1e-9) {
+            // Tüm stok taşınıyor: ürünü hedef depoya al.
+            b.update(koleksiyon(o.kod, "urunler").document(urun.id), "depoId", hedefDepo.id)
+            b.set(yeniId(o, "hareketler"), hareket(o, urun.id, HareketTip.TRANSFER, toplam, urununkiler.mapNotNull { it.miat }.minOrNull(),
+                "Tüm stok: $kaynakDepoAdi → ${hedefDepo.ad}$not"))
+            gonder(b)
+            return
+        }
+
+        val hedefId = hedefUrun?.id ?: yeniId(o, "urunler").also {
+            b.set(it, mapOf("ad" to urun.ad, "grup" to urun.grup, "birim" to urun.birim, "depoId" to hedefDepo.id))
+        }.id
+        // Hedefteki miat → parti (aynı işlemde açılan yeni partiler de burada tutulur).
+        val hedefPartiler = HashMap<Long?, String>()
+        partiler.filter { it.urunId == hedefId && it.miktar > 1e-9 }.forEach { hedefPartiler[it.miat] = it.id }
+        val yeniPartiMiktar = HashMap<String, Double>()
+
+        var kalan = miktar
+        for (p in sirali) {
+            if (kalan <= 1e-9) break
+            val tasi = minOf(kalan, p.miktar)
+            val kaynakRef = koleksiyon(o.kod, "partiler").document(p.id)
+            if (p.miktar - tasi <= 1e-9) b.update(kaynakRef, "miktar", 0.0) else b.update(kaynakRef, "miktar", FieldValue.increment(-tasi))
+
+            val varOlan = hedefPartiler[p.miat]
+            when {
+                varOlan != null && varOlan in yeniPartiMiktar -> {
+                    val m = yeniPartiMiktar[varOlan]!! + tasi
+                    yeniPartiMiktar[varOlan] = m
+                    b.set(koleksiyon(o.kod, "partiler").document(varOlan),
+                        mapOf("urunId" to hedefId, "miktar" to m, "miat" to p.miat, "girisGunu" to bugunGun()))
+                }
+                varOlan != null -> b.update(koleksiyon(o.kod, "partiler").document(varOlan), "miktar", FieldValue.increment(tasi))
+                else -> {
+                    val r = yeniId(o, "partiler")
+                    b.set(r, mapOf("urunId" to hedefId, "miktar" to tasi, "miat" to p.miat, "girisGunu" to bugunGun()))
+                    hedefPartiler[p.miat] = r.id; yeniPartiMiktar[r.id] = tasi
+                }
+            }
+            b.set(yeniId(o, "hareketler"), hareket(o, urun.id, HareketTip.TRANSFER, -tasi, p.miat, "→ ${hedefDepo.ad}$not"))
+            b.set(yeniId(o, "hareketler"), hareket(o, hedefId, HareketTip.TRANSFER, tasi, p.miat, "← $kaynakDepoAdi$not"))
+            kalan -= tasi
+        }
+        gonder(b)
+    }
+
     /** Miktarı sıfıra inmiş partileri temizler. */
     fun bosPartileriTemizle(o: Oturum, partiler: List<Parti>) {
         val bos = partiler.filter { it.miktar <= 1e-9 }

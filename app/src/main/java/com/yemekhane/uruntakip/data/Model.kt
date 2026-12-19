@@ -49,4 +49,6 @@ object HareketTip {
     const val GIRIS = "GIRIS"
     const val CIKIS = "CIKIS"
     const val DUZELTME = "DUZELTME"
+    /** Depolar arası transfer: çıkan depoda eksi, giren depoda artı miktarla yazılır. */
+    const val TRANSFER = "TRANSFER"
 }

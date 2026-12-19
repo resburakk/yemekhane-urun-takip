@@ -68,7 +68,11 @@ service cloud.firestore {
 
       match /urunler/{id} {
         allow read: if uye(kod);
-        allow write: if yonetici(kod);
+        // Depo transferi herkese açık: hedef depoda ürün açmak ve ürünün deposunu değiştirmek.
+        allow create: if uye(kod);
+        allow update: if yonetici(kod)
+          || (uye(kod) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['depoId']));
+        allow delete: if yonetici(kod);
       }
 
       match /partiler/{id} {

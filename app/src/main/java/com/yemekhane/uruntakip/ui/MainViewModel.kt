@@ -271,6 +271,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess { mesaj("Stoktan düşüldü") }.onFailure { mesaj(it.message ?: "İşlem yapılamadı") }
     }
 
+    fun transfer(urun: Urun, hedefDepoId: String, partiId: String?, miktar: Double, aciklama: String) {
+        val o = o() ?: return
+        val hedef = depolar.value.firstOrNull { it.id == hedefDepoId } ?: return
+        val kaynakAdi = depolar.value.firstOrNull { it.id == urun.depoId }?.ad ?: "?"
+        runCatching { bulut.transfer(o, urun, hedef, kaynakAdi, partiId, miktar, aciklama, urunler.value, partiler.value) }
+            .onSuccess { mesaj("${miktarYazV(miktar)} ${urun.birim} → ${hedef.ad} deposuna aktarıldı") }
+            .onFailure { mesaj(it.message ?: "Transfer yapılamadı") }
+    }
+
+    private fun miktarYazV(d: Double) = com.yemekhane.uruntakip.data.miktarYaz(d)
+
     fun partiDuzenle(p: Parti, miktar: Double, miat: Long?) { val o = yonetimGerekli() ?: return; bulut.partiDuzenle(o, p, miktar, miat) }
     fun partiSil(p: Parti) { val o = yonetimGerekli() ?: return; bulut.partiSil(o, p) }
 

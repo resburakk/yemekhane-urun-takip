@@ -111,50 +111,72 @@ object Excel {
         fun n(d: Double, st: XlsxYazici.Stil = XlsxYazici.Stil.NORMAL) = XlsxYazici.X.Sayi(d, st)
         fun t(g: Long?): XlsxYazici.X? = g?.let { XlsxYazici.X.Sayi((it + 25569).toDouble(), XlsxYazici.Stil.TARIH) }
 
+        // Son işlem bilgisi: parti için aynı ürün + aynı miattaki en son hareket, ürün için en son hareket.
+        val zamanBicim = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        fun zamanYaz(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(zamanBicim)
+        val birimMap = urunler.associate { it.id to it.birim }
+        val sonUrun = HashMap<String, Hareket>()
+        val sonParti = HashMap<Pair<String, Long?>, Hareket>()
+        for (h in hareketler) {
+            if ((sonUrun[h.urunId]?.zaman ?: -1) < h.zaman) sonUrun[h.urunId] = h
+            val k = h.urunId to h.miat
+            if ((sonParti[k]?.zaman ?: -1) < h.zaman) sonParti[k] = h
+        }
+        fun islemMetni(h: Hareket): String {
+            val ad = hareketAdi(h.tip)
+            val mik = "${miktarYaz(kotuDegil(h.miktar))} ${birimMap[h.urunId] ?: ""}".trim()
+            return if (h.aciklama.isBlank()) "$ad $mik" else "$ad $mik · ${h.aciklama}"
+        }
+        fun sonIslem(h: Hareket?): List<XlsxYazici.X?> =
+            if (h == null) listOf(null, null, null)
+            else listOf(m(islemMetni(h)), m(h.kisi.ifBlank { "—" }, XlsxYazici.Stil.KALIN), m(zamanYaz(h.zaman)))
+
         // 1) Miat Takip: her parti bir satır
         val miat = ArrayList<List<XlsxYazici.X?>>()
-        miat += listOf(b("DEPO"), b("ÜRÜN GRUBU"), b("ÜRÜN ADI"), b("MİKTAR"), b("BİRİM"), b("MİAT TARİHİ"), b("KALAN GÜN"), b("DURUM"))
+        miat += listOf(b("DEPO"), b("ÜRÜN GRUBU"), b("ÜRÜN ADI"), b("MİKTAR"), b("BİRİM"), b("MİAT TARİHİ"), b("KALAN GÜN"), b("DURUM"),
+            b("SON İŞLEM"), b("İŞLEMİ YAPAN"), b("İŞLEM TARİHİ"))
         for (o in ozetler) {
             val depo = o.depo?.ad ?: ""
             if (o.partiler.isEmpty()) {
                 miat += listOf(m(depo), m(o.urun.grup), m(o.urun.ad), n(0.0), m(o.urun.birim), null, null,
-                    m("Stok yok", XlsxYazici.Stil.SOLUK))
+                    m("Stok yok", XlsxYazici.Stil.SOLUK)) + sonIslem(sonUrun[o.urun.id])
             }
             for (p in o.partiler) {
                 val d = durumHesapla(p.miat, bugun, uyariGun)
                 miat += listOf(
                     m(depo), m(o.urun.grup), m(o.urun.ad), n(p.miktar), m(o.urun.birim), t(p.miat),
                     p.miat?.let { n((it - bugun).toDouble()) }, m(d.etiket.uppercase(TR), durumStil(d)),
-                )
+                ) + sonIslem(sonParti[o.urun.id to p.miat] ?: sonUrun[o.urun.id])
             }
         }
-        x.sayfa("Miat Takip", miat, listOf(16.0, 16.0, 30.0, 10.0, 9.0, 13.0, 11.0, 16.0))
+        x.sayfa("Miat Takip", miat, listOf(16.0, 16.0, 30.0, 10.0, 9.0, 13.0, 11.0, 16.0, 34.0, 18.0, 17.0))
 
         // 2) Stok Özeti: ürün başına toplam
         val ozet = ArrayList<List<XlsxYazici.X?>>()
-        ozet += listOf(b("DEPO"), b("ÜRÜN GRUBU"), b("ÜRÜN ADI"), b("TOPLAM MİKTAR"), b("BİRİM"), b("PARTİ"), b("EN YAKIN MİAT"), b("DURUM"))
+        ozet += listOf(b("DEPO"), b("ÜRÜN GRUBU"), b("ÜRÜN ADI"), b("TOPLAM MİKTAR"), b("BİRİM"), b("PARTİ"), b("EN YAKIN MİAT"), b("DURUM"),
+            b("SON İŞLEM"), b("İŞLEMİ YAPAN"), b("İŞLEM TARİHİ"))
         for (o in ozetler) {
             ozet += listOf(
                 m(o.depo?.ad ?: ""), m(o.urun.grup), m(o.urun.ad), n(o.toplam), m(o.urun.birim),
                 n(o.partiler.size.toDouble()), t(o.enYakinMiat),
                 if (o.partiler.isEmpty()) m("Stok yok", XlsxYazici.Stil.SOLUK) else m(o.durum.etiket.uppercase(TR), durumStil(o.durum)),
-            )
+            ) + sonIslem(sonUrun[o.urun.id])
         }
-        x.sayfa("Stok Özeti", ozet, listOf(16.0, 16.0, 30.0, 15.0, 9.0, 7.0, 15.0, 16.0))
+        x.sayfa("Stok Özeti", ozet, listOf(16.0, 16.0, 30.0, 15.0, 9.0, 7.0, 15.0, 16.0, 34.0, 18.0, 17.0))
 
         // 3) Hareketler
         val urunMap = urunler.associateBy { it.id }
         val depoMap = depolar.associateBy { it.id }
-        val zamanBicim = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
         val har = ArrayList<List<XlsxYazici.X?>>()
         har += listOf(b("TARİH"), b("DEPO"), b("ÜRÜN ADI"), b("İŞLEM"), b("MİKTAR"), b("BİRİM"), b("MİAT"), b("AÇIKLAMA"), b("KİŞİ"))
         for (h in hareketler) {
             val u = urunMap[h.urunId] ?: continue
-            val zaman = java.time.Instant.ofEpochMilli(h.zaman).atZone(java.time.ZoneId.systemDefault()).format(zamanBicim)
-            val (islem, stil) = when (h.tip) {
-                HareketTip.GIRIS -> "Giriş" to XlsxYazici.Stil.GIRIS
-                HareketTip.CIKIS -> "Çıkış" to XlsxYazici.Stil.CIKIS
-                else -> "Düzeltme" to XlsxYazici.Stil.KALIN
+            val zaman = zamanYaz(h.zaman)
+            val islem = hareketAdi(h.tip)
+            val stil = when (h.tip) {
+                HareketTip.GIRIS -> XlsxYazici.Stil.GIRIS
+                HareketTip.CIKIS -> XlsxYazici.Stil.CIKIS
+                else -> XlsxYazici.Stil.KALIN
             }
             har += listOf(m(zaman), m(depoMap[u.depoId]?.ad ?: ""), m(u.ad), m(islem, stil), n(h.miktar), m(u.birim), t(h.miat), m(h.aciklama), m(h.kisi))
         }
@@ -172,3 +194,12 @@ object Excel {
         return x.yaz()
     }
 }
+
+fun hareketAdi(tip: String): String = when (tip) {
+    HareketTip.GIRIS -> "Giriş"
+    HareketTip.CIKIS -> "Çıkış"
+    HareketTip.TRANSFER -> "Transfer"
+    else -> "Düzeltme"
+}
+
+private fun kotuDegil(d: Double) = if (d < 0) -d else d
