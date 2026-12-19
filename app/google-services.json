@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1039958772081",
+    "project_id": "urun-takip-604fc",
+    "storage_bucket": "urun-takip-604fc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1039958772081:android:292cbca76dae60c8fb8ed0",
+        "android_client_info": {
+          "package_name": "com.yemekhane.uruntakip"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA8GD944t0PjjGVllkoYBnokQQuQIUMpiA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
